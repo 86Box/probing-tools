@@ -19,6 +19,9 @@
  * │ garbage, please tell your editor to open this file as UTF-8. │
  * └──────────────────────────────────────────────────────────────┘
  */
+#if defined(__DOS__) || defined(__PMODEW__) || defined(PC98)
+#    define STEERING_TABLE /* requires DPMI and PCI BIOS */
+#endif
 #ifdef __POSIX_UEFI__
 #    include <uefi.h>
 #else
@@ -28,7 +31,7 @@
 #    include <stdint.h>
 #    include <string.h>
 #    include <stdlib.h>
-#    if defined(__DOS__) || defined(__PMODEW__)
+#    ifdef STEERING_TABLE
 #        include <dos.h>
 #        include <i86.h>
 #    endif
@@ -101,7 +104,7 @@ static const char *bridge_flags[] = {
 };
 
 static int   term_width;
-#if defined(__DOS__) || defined(__PMODEW__)
+#ifdef STEERING_TABLE
 static union REGS   regs;
 static struct SREGS seg_regs;
 #    pragma pack(push, 1)
@@ -151,7 +154,7 @@ static struct PACKED {
 } *pciids_progif = NULL;
 static char *pciids_string = NULL;
 
-#if defined(__DOS__) || defined(__PMODEW__)
+#ifdef STEERING_TABLE
 typedef struct {
     uint8_t bus, dev;
     struct {
@@ -1095,7 +1098,7 @@ dump_info(uint8_t bus, uint8_t dev, uint8_t func)
     return 0;
 }
 
-#if defined(__DOS__) || defined(__PMODEW__)
+#ifdef STEERING_TABLE
 static int
 comp_irq_routing_entry(const void *elem1, const void *elem2)
 {
@@ -1137,6 +1140,32 @@ free_realmode(uint16_t segment)
     return !regs.w.cflag;
 }
 
+static int
+call_pcibios(uint8_t int_num, uint16_t func)
+{
+    /* Call real mode PCI BIOS through DPMI. Other registers must be set on dpmi_regs beforehand. */
+    dpmi_regs.eax = func;
+    dpmi_regs.ds  = 0xf000;
+    memset(&regs, 0, sizeof(regs));
+    segread(&seg_regs);
+    regs.w.ax   = 0x0300;
+    regs.w.bx   = int_num;
+    seg_regs.es = FP_SEG(&dpmi_regs);
+    regs.x.edi  = FP_OFF(&dpmi_regs);
+    int386x(0x31, &regs, &regs, &seg_regs);
+    return !regs.w.cflag;
+}
+
+#ifdef PC98
+static int
+check_pcibios(uint8_t int_num, uint16_t func)
+{
+    /* Perform PCI BIOS installation check. */
+    memset(&dpmi_regs, 0, sizeof(dpmi_regs));
+    return call_pcibios(int_num, func) && !(dpmi_regs.eax & 0xff00) && (dpmi_regs.edx == ('P' | ('C' << 8) | ('I' << 16) | (' ' << 24)));
+}
+#endif
+
 #define STEERING_TABLE_PIR   1
 #define STEERING_TABLE_86BOX 2
 
@@ -1144,8 +1173,8 @@ static int
 dump_steering_table(uint8_t mode)
 {
     int                      i, j, entries;
-    uint8_t                  irq_bitmap[256], temp[4];
-    uint16_t                 buf_size, table_segment, dev_class;
+    uint8_t                  irq_bitmap[256], temp[4], pcibios_int = 0x1a;
+    uint16_t                 buf_size, table_segment, dev_class, pcibios_func = 0xb100;
     irq_routing_table_t far *far_table;
     irq_routing_table_t     *table;
     irq_routing_entry_t     *entry;
@@ -1175,6 +1204,17 @@ retry_pir:
         table->len = i * sizeof(irq_routing_entry_t);
         memcpy(&table->entry[0], &p[8], table->len); /* byte 32 */
     } else {
+#ifdef PC98
+        /* Look for the NEC specific PCI BIOS interface, then for the IBM compatible one. */
+        if (check_pcibios(0x1f, 0xcc01)) {
+            pcibios_int  = 0x1f;
+            pcibios_func = 0xcc00;
+        } else if (!check_pcibios(0x1a, 0xb101)) {
+            printf("PCI BIOS not found.\n");
+            goto retry_pcibios;
+        }
+#endif
+
         /* Allocate real mode memory buffer for PCI BIOS. */
         buf_size = 1024;
 retry_buf:
@@ -1198,20 +1238,8 @@ retry_pcibios:
 
         /* Call PCI BIOS to fetch IRQ routing information. */
         memset(&dpmi_regs, 0, sizeof(dpmi_regs));
-        dpmi_regs.eax = 0xb10e;
-        dpmi_regs.ebx = 0x0000;
-        dpmi_regs.es  = table_segment;
-        dpmi_regs.edi = 0x0000;
-        dpmi_regs.ds  = 0xf000;
-        segread(&seg_regs);
-        regs.w.ax    = 0x0300;
-        regs.w.bx    = 0x001a;
-        regs.w.cx    = 0x0000;
-        seg_regs.es  = FP_SEG(&dpmi_regs);
-        regs.x.edi   = FP_OFF(&dpmi_regs);
-        regs.w.cflag = 0;
-        int386x(0x31, &regs, &regs, &seg_regs);
-        if (regs.w.cflag) {
+        dpmi_regs.es = table_segment;
+        if (!call_pcibios(pcibios_int, pcibios_func | 0x0e)) {
             printf("DPMI call failed. (AX=%04X)\n", regs.w.ax);
             goto retry_pcibios;
         }
@@ -1567,16 +1595,16 @@ main(int argc, char **argv)
 
     /* Print usage if there are too few parameters or if the first one looks invalid. */
     if ((argc <= 1) || (strlen(argv[1]) < 2) || ((argv[1][0] != '-') && (argv[1][0] != '/'))) {
+usage:
         ch = strrchr(argv[0], '\\');
         if (!(ch++)) {
             ch = strrchr(argv[0], '/');
             if (!(ch++))
                 ch = argv[0];
         }
-usage:
         printf("%s -s [-d]\n", ch);
         printf("∟ Display all devices on the PCI bus. Specify -d to dump registers as well.\n");
-#if defined(__DOS__) || defined(__PMODEW__)
+#ifdef STEERING_TABLE
         printf("\n");
         printf("%s -t [-m] [-8]\n", ch);
         printf("∟ Display BIOS IRQ steering table. Specify -m to look for a Microsoft $PIR\n");
@@ -1626,9 +1654,8 @@ usage:
             return scan_buses(argv[2][1]);
         else
             return scan_buses('\0');
-    }
-#if defined(__DOS__) || defined(__PMODEW__)
-    else if (argv[1][1] == 't') {
+    } else if (argv[1][1] == 't') {
+#ifdef STEERING_TABLE
         /* Steering table display asks for optional parameters. */
         reg = 0;
         for (i = 2; i < argc; i++) {
@@ -1640,9 +1667,11 @@ usage:
                 reg |= STEERING_TABLE_PIR;
         }
         return dump_steering_table(reg);
-    }
+#else
+        printf("IRQ steering table display is available only in DOS.\n");
+        return 1;
 #endif
-    else if ((argc >= 3) && (strlen(argv[1]) > 1)) {
+    } else if ((argc >= 3) && (strlen(argv[1]) > 1)) {
         /* Read second parameter as a dword. */
         if (parse_hex_u32(argv[2], &cf8)) {
             /* Initialize default bus/device/function/register values. */

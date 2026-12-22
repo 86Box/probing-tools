@@ -14,7 +14,7 @@ PCIREG -s [-d]
 
 PCIREG -t [-8]
 ∟ Display BIOS IRQ steering table. Specify -8 to display as 86Box code.
-  (Not available in UEFI, Windows and PC-98 versions)
+  (Available only in DOS)
 
 PCIREG -i [bus] device [function]
 ∟ Show information about the specified device.

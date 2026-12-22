@@ -18,7 +18,7 @@
 # DOS/4GW is used as PMODE/W does not support PC-98.
 SYSTEM		= DOS4G
 OBJS		= pcireg.obj lh5_extract.obj clib_pci.obj clib_std.obj clib_sys.obj clib_term.obj
-DEST		= pcireg98.exe
+DEST		= PCIREG98.EXE
 CFLAGS		= -dPC98
 CP437_FLAGS	= -a
 LDFLAGS		= OPTION STUB=stub98.exe

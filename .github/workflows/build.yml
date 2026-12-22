@@ -75,6 +75,10 @@ jobs:
         run: |
           cd ${{ github.workspace }}/isapnp
           wmake
+      - name: Build `isatime`
+        run: |
+          cd ${{ github.workspace }}/isatime
+          wmake
       - name: Build `kbtest`
         run: |
           cd ${{ github.workspace }}/kbtest
@@ -111,6 +115,8 @@ jobs:
             acpi/*.md
             biosdump/*.md
             isapnp/*.md
+            isatime/*.md
+            isatime/*.BAT
             kbtest/*.md
             pcireg/*.md
             usblgoff/*.md

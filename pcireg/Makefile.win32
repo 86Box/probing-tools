@@ -17,7 +17,7 @@
 
 ifeq "$(X64)" "y"
 CROSS			= x86_64-w64-mingw32-
-override DEST		= pcireg64.exe
+override DEST		= PCIREG64.EXE
 else
 CROSS			= i686-w64-mingw32-
 override DEST		= pcireg32.exe

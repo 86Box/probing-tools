@@ -142,9 +142,9 @@ pci_warning(char *msg, ...)
     va_list ap;
 
 #    ifdef _WIN32
-    /* Silence driver service lookup failures unless debugging, as we don't use that
-       information, and most devices trigger them on 9x, where drivers are not services. */
-    if (!pacc->debugging && !strncmp(msg, "Cannot retrieve service name", 28))
+    /* Silence all warnings unless debugging. These are mostly PnP lookup failures on 9x,
+       for information we either don't use or generate ourselves in pci_init_dev. */
+    if (!pacc->debugging)
         return;
 #    endif
 

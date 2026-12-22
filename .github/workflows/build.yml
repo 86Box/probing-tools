@@ -105,8 +105,6 @@ jobs:
             **/*.EFI
             ac97/ac97
             pcireg/pcireg
-            pcireg/pcireg64.exe
-            pcireg/pcireg98.exe
             pcireg/dos4gw.exe
             **/*.LHA
             ac97/*.md

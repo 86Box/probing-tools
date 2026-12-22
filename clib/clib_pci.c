@@ -136,6 +136,24 @@ pci_printf(char *msg, ...)
     va_end(ap);
 }
 
+static void
+pci_warning(char *msg, ...)
+{
+    va_list ap;
+
+#    ifdef _WIN32
+    /* Silence driver service lookup failures unless debugging, as we don't use that
+       information, and most devices trigger them on 9x, where drivers are not services. */
+    if (!pacc->debugging && !strncmp(msg, "Cannot retrieve service name", 28))
+        return;
+#    endif
+
+    va_start(ap, msg);
+    vfprintf(stderr, msg, ap);
+    putc('\n', stderr);
+    va_end(ap);
+}
+
 #    ifdef PCI_NONRET
 PCI_NONRET
 #    endif
@@ -249,7 +267,8 @@ pci_init()
 
     debug = getenv("LIBPCI_DEBUG");
     pacc->debugging = debug && debug[0];
-    pacc->warning = pacc->debug = pci_printf;
+    pacc->warning = pci_warning;
+    pacc->debug = pci_printf;
     pacc->error = pci_fatal;
     libpci_init(pacc);
 

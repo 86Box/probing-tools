@@ -50,11 +50,12 @@ Building
   ```
   git clone https://github.com/pciutils/pciutils.git pciutils
   cd pciutils
-  make CROSS_COMPILE=i686-w64-mingw32- HOST=i586-windows ZLIB=no DNS=no SHARED=no IDSDIR=""
+  make CROSS_COMPILE=i686-w64-mingw32- HOST=i586-windows OPT="-O2 -march=i386" ZLIB=no DNS=no SHARED=no IDSDIR=""
   sudo make install-lib PREFIX=/usr/i686-w64-mingw32
   cd ..
   make -f Makefile.win32 X64=n
   ```
+    * The resulting executable will only run on a 686 or newer CPU if the MinGW-w64 runtime was built for one, which is the case on most Linux distributions. See the [build workflow](../.github/workflows/build.yml) for how to rebuild the runtime for 386 and newer CPUs.
   * 64-bit:
   ```
   git clone https://github.com/pciutils/pciutils.git pciutils

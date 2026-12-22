@@ -6,7 +6,7 @@ jobs:
   make:
     name: Make
 
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
 
     env:
       WATCOM: /opt/watcom
@@ -23,6 +23,22 @@ jobs:
           mkdir /opt/watcom
           wget -qO- https://github.com/open-watcom/open-watcom-v2/releases/download/2023-12-01-Build/ow-snapshot.tar.xz | tar -Jxv -C /opt/watcom
           echo "/opt/watcom/binl64:/opt/watcom/binl" >> $GITHUB_PATH
+      # Ubuntu builds the 32-bit MinGW-w64 runtime for i686, so rebuild it for i386. The version must match
+      # the installed mingw-w64-i686-dev headers. The startup lock is patched to not require the 486 CMPXCHG
+      # instruction; it doesn't have to be atomic, as only the main thread of an executable ever takes it.
+      - name: Download and build MinGW-w64 runtime for i386
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf /opt/mingw-w64-*
+          MINGW_VERSION=$(dpkg-query -W -f='${Version}' mingw-w64-i686-dev | sed 's/-.*//')
+          wget -qO- https://github.com/mingw-w64/mingw-w64/archive/refs/tags/v$MINGW_VERSION.tar.gz | tar -zx -C /opt
+          cd /opt/mingw-w64-*/mingw-w64-crt
+          sed -i \
+            -e '/^static int argc;/i static inline PVOID startup_cas (volatile PVOID *d, PVOID x, PVOID c) { PVOID o = *d; if (o == c) *d = x; return o; }' \
+            -e 's/lock_free = InterlockedCompareExchangePointer/lock_free = startup_cas/' crt/crtexe.c
+          ./configure --host=i686-w64-mingw32 --prefix=/usr/i686-w64-mingw32 --enable-lib32 --disable-lib64 --with-default-msvcrt=msvcrt CFLAGS="-O2 -march=i386"
+          make -j$(nproc)
+          sudo make install
       - name: Download and build libpci
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -32,7 +48,7 @@ jobs:
           make CC=i686-linux-gnu-gcc ZLIB=no DNS=no SHARED=no
           sudo make install-lib
           make clean
-          make all CROSS_COMPILE=i686-w64-mingw32- HOST=i586-windows ZLIB=no DNS=no SHARED=no IDSDIR=""
+          make all CROSS_COMPILE=i686-w64-mingw32- HOST=i586-windows OPT="-O2 -march=i386" ZLIB=no DNS=no SHARED=no IDSDIR=""
           sudo make install-lib PREFIX=/usr/i686-w64-mingw32
           make clean
           make all CROSS_COMPILE=x86_64-w64-mingw32- HOST=x86_64-windows ZLIB=no DNS=no SHARED=no IDSDIR=""
@@ -69,6 +85,11 @@ jobs:
           wmake
           make -f Makefile.uefi ARCH=x86_64
           make -f Makefile.win32 clean all X64=n
+          i686-w64-mingw32-objdump -d --no-show-raw-insn pciregw.exe > pciregw.lst
+          if grep -E '\s(f?cmov|fu?comip?|nop[wl]\s|sysenter|cmpxchg|xadd|bswap|cpuid|rdtsc)|%[xy]?mm[0-7]' pciregw.lst; then
+            echo "::error::pciregw.exe contains instructions not supported by a 386"
+            exit 1
+          fi
           make -f Makefile.win32 clean all X64=y
           make -f Makefile.gcc clean all CC=i686-linux-gnu-gcc CFLAGS=-I/usr/local/include LDFLAGS=-static
       - name: Build `usblgoff`
@@ -130,7 +151,7 @@ jobs:
   merge:
     name: Artifacts
 
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     needs: [make, newbasic]
 
     steps:

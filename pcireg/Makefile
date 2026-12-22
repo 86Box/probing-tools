@@ -17,6 +17,9 @@
 
 SYSTEM	= PMODEW
 OBJS	= pcireg.obj lh5_extract.obj clib_pci.obj clib_std.obj clib_sys.obj clib_term.obj
-DEST	= PCIREG.EXE
+
+# This is the DOS half of PCIREG.EXE, which also works on its own.
+# See Makefile.win32 for how the final executable is produced.
+DEST	= pciregd.exe
 
 !include ../clib/watcom.mk

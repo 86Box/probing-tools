@@ -2,6 +2,8 @@ pcireg
 ======
 DOS, UEFI, Windows and Linux tool for reading, writing (where supported) and dumping PCI configuration space registers; scanning the PCI bus; and more.
 
+`PCIREG.EXE` is a combined executable which runs on both DOS and 32-bit Windows. Windows always runs the Windows version, even from a DOS prompt; on Windows 9x, restart in MS-DOS mode to run the DOS version. A 64-bit Windows version is also available as `pcireg64.exe`.
+
 Usage
 -----
 ```
@@ -10,7 +12,7 @@ PCIREG -s [-d]
 
 PCIREG -t [-8]
 ∟ Display BIOS IRQ steering table. Specify -8 to display as 86Box code.
-  (Not available in UEFI version)
+  (Not available in UEFI and Windows versions)
 
 PCIREG -i [bus] device [function]
 ∟ Show information about the specified device.
@@ -37,6 +39,8 @@ Building
 * **Windows:** Run `wmake` from an OpenWatcom "Build Environment" command prompt.
 * **Linux:** Run `wmake` with OpenWatcom tools present in `$PATH`.
 
+This produces `pciregd.exe`, a DOS-only executable which is also required to build the combined `PCIREG.EXE` below.
+
 ### UEFI target
 
 * **Linux:** Run `make -f Makefile.uefi ARCH=x86_64` with a GCC toolchain installed.
@@ -46,7 +50,7 @@ Building
 
 * **Windows:** Currently not supported due to issues building `pciutils` on MSYS2.
 * **Linux:** Build `pciutils` then `pcireg` itself with a MinGW toolchain installed.
-  * 32-bit:
+  * 32-bit, combined with the DOS version (which must be built first; also requires Python 3):
   ```
   git clone https://github.com/pciutils/pciutils.git pciutils
   cd pciutils

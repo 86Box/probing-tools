@@ -85,9 +85,9 @@ jobs:
           wmake
           make -f Makefile.uefi ARCH=x86_64
           make -f Makefile.win32 clean all X64=n
-          i686-w64-mingw32-objdump -d --no-show-raw-insn pciregw.exe > pciregw.lst
-          if grep -E '\s(f?cmov|fu?comip?|nop[wl]\s|sysenter|cmpxchg|xadd|bswap|cpuid|rdtsc)|%[xy]?mm[0-7]' pciregw.lst; then
-            echo "::error::pciregw.exe contains instructions not supported by a 386"
+          i686-w64-mingw32-objdump -d --no-show-raw-insn pcireg32.exe > pcireg32.lst
+          if grep -E '\s(f?cmov|fu?comip?|nop[wl]\s|sysenter|cmpxchg|xadd|bswap|cpuid|rdtsc)|%[xy]?mm[0-7]' pcireg32.lst; then
+            echo "::error::pcireg32.exe contains instructions not supported by a 386"
             exit 1
           fi
           make -f Makefile.win32 clean all X64=y
@@ -104,7 +104,7 @@ jobs:
             **/*.EFI
             ac97/ac97
             pcireg/pcireg
-            pcireg/pcireg*.exe
+            pcireg/pcireg64.exe
             **/*.LHA
             ac97/*.md
             acpi/*.md

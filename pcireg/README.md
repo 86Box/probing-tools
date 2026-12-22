@@ -1,8 +1,10 @@
 pcireg
 ======
-DOS, UEFI, Windows and Linux tool for reading, writing (where supported) and dumping PCI configuration space registers; scanning the PCI bus; and more.
+DOS, PC-98, UEFI, Windows and Linux tool for reading, writing (where supported) and dumping PCI configuration space registers; scanning the PCI bus; and more.
 
 `PCIREG.EXE` is a combined executable which runs on both DOS and 32-bit Windows. Windows always runs the Windows version, even from a DOS prompt; on Windows 9x, restart in MS-DOS mode to run the DOS version. A 64-bit Windows version is also available as `pcireg64.exe`.
+
+`pcireg98.exe` is an experimental DOS version for PC-98 systems with a PCI bus, which has not been tested on real hardware yet. It requires `dos4gw.exe` to be in the same directory or in the `PATH`. If it fails to start, try setting the DOS/4GW memory range manually with `SET DOS16M=1 @2M-4M` or similar.
 
 Usage
 -----
@@ -12,7 +14,7 @@ PCIREG -s [-d]
 
 PCIREG -t [-8]
 ∟ Display BIOS IRQ steering table. Specify -8 to display as 86Box code.
-  (Not available in UEFI and Windows versions)
+  (Not available in UEFI, Windows and PC-98 versions)
 
 PCIREG -i [bus] device [function]
 ∟ Show information about the specified device.
@@ -40,6 +42,10 @@ Building
 * **Linux:** Run `wmake` with OpenWatcom tools present in `$PATH`.
 
 This produces `pciregd.exe`, a DOS-only executable which is also required to build the combined `PCIREG.EXE` below.
+
+### PC-98 DOS target
+
+* Same as the DOS target, but run `wmake -f Makefile.pc98 clean all` instead. The `clean` is required when switching between both targets, as they share object files.
 
 ### UEFI target
 

@@ -268,6 +268,10 @@ fail:
 static char *
 pciids_read_string(uint32_t offset)
 {
+#ifdef PC98
+    uint32_t i;
+#endif
+
     /* Return nothing if the string offset is invalid. */
     if (offset == 0xffffffff)
         return NULL;
@@ -275,6 +279,14 @@ pciids_read_string(uint32_t offset)
     /* Open database if required. */
     if (pciids_open_database((void **) &pciids_string, 'T'))
         return NULL;
+
+#ifdef PC98
+    /* Replace CP437 characters, which are the first half of Japanese characters on PC-98. */
+    for (i = offset; pciids_string[i]; i++) {
+        if (pciids_string[i] & 0x80)
+            pciids_string[i] = '?';
+    }
+#endif
 
     return &pciids_string[offset];
 }

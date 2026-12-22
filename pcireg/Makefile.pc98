@@ -1,0 +1,36 @@
+#
+# 86Box		A hypervisor and IBM PC system emulator that specializes in
+#		running old operating systems and software designed for IBM
+#		PC systems and compatibles from 1981 through fairly recent
+#		system designs based on the PCI bus.
+#
+#		This file is part of the 86Box Probing Tools distribution.
+#
+#		Makefile for compiling the PC-98 DOS version with Watcom.
+#
+#
+#
+# Authors:	RichardG, <richardg867@gmail.com>
+#
+#		Copyright 2026 RichardG.
+#
+
+# DOS/4GW is used as PMODE/W does not support PC-98.
+SYSTEM		= DOS4G
+OBJS		= pcireg.obj lh5_extract.obj clib_pci.obj clib_std.obj clib_sys.obj clib_term.obj
+DEST		= pcireg98.exe
+CFLAGS		= -dPC98
+CP437_FLAGS	= -a
+LDFLAGS		= OPTION STUB=stub98.exe
+
+!include ../clib/watcom.mk
+
+all:		dos4gw.exe
+
+$(DEST):	stub98.exe
+
+stub98.exe:	stub98.c
+		wcl -zq -ms -0 -bt=dos -l=dos stub98.c -fe=$@
+
+dos4gw.exe:
+		$(COPY) $(%WATCOM)$(SLASH)binw$(SLASH)dos4gw.exe .$(SLASH)

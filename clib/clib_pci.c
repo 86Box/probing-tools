@@ -285,6 +285,7 @@ pci_init()
     if (cf8.u32 == 0x80001234) {
         pci_mechanism    = 1;
         pci_device_count = 32;
+#ifndef PC98 /* only mechanism 1 is known to be used on PC-98 */
     } else {
         outb(0xcf8, 0x00);
         outb(0xcfa, 0x00);
@@ -292,6 +293,7 @@ pci_init()
             pci_mechanism    = 2;
             pci_device_count = 16;
         }
+#endif
     }
     sti();
     if (pci_mechanism == 0)

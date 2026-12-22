@@ -39,10 +39,36 @@ static const char *cp437[] = {
     /* F0 */ "\xE2\x89\xA1", "\xC2\xB1", "\xE2\x89\xA5", "\xE2\x89\xA4", "\xE2\x8C\xA0", "\xE2\x8C\xA1", "\xC3\xB7", "\xE2\x89\x88", "\xC2\xB0", "\xE2\x88\x99", "\xC2\xB7", "\xE2\x88\x9A", "\xE2\x81\xBF", "\xC2\xB2", "\xE2\x96\xA0", "\xC2\xA0"
 };
 
+static int
+to_ascii(int ch)
+{
+    /* Pass ASCII and control characters through. */
+    if (((ch >= 0x20) && (ch < 0x7f)) || (ch == '\t') || (ch == '\n') || (ch == '\r'))
+        return ch;
+
+    /* Approximate box drawing characters. */
+    switch (ch) {
+        case 0x1c: /* right angle, used as a bullet point */
+        case 0xc4:
+            return '-';
+
+        case 0xcd:
+            return '=';
+
+        case 0xb3:
+        case 0xba:
+            return '|';
+
+        case 0xb0: case 0xb1: case 0xb2: case 0xdb: case 0xdc: case 0xdd: case 0xde: case 0xdf:
+            return '#';
+    }
+    return ((ch >= 0xb4) && (ch <= 0xda)) ? '+' : '?';
+}
+
 int
 main(int argc, char **argv)
 {
-    int   i, j, success;
+    int   i, j, first, ascii, success;
     char *buf;
     FILE *fin, *fout;
 
@@ -54,15 +80,18 @@ main(int argc, char **argv)
     if (argc < 2) {
         printf("Usage:\n");
         printf("\n");
-        printf("%s infile [infile...]\n", argv[0]);
+        printf("%s [-a] infile [infile...]\n", argv[0]);
         printf("- Converts UTF-8 input file(s) to CP437 output file(s) with .cp437 appended.\n");
         printf("  The new file names are also printed to stdout.\n");
+        printf("- Specify -a to output plain ASCII, for systems with other character sets.\n");
         return 1;
     }
 
     /* Process input files. */
+    ascii   = !strcmp(argv[1], "-a");
+    first   = 1 + ascii;
     success = 0;
-    for (i = 1; i < argc; i++) {
+    for (i = first; i < argc; i++) {
         /* Open input file. */
         fin = fopen(argv[i], "rb");
         if (!fin) {
@@ -98,7 +127,7 @@ main(int argc, char **argv)
 
             for (j = 1; j < (sizeof(cp437) / sizeof(cp437[0])); j++) {
                 if (!strcmp(buf, cp437[j])) {
-                    fputc(j, fout);
+                    fputc(ascii ? to_ascii(j) : j, fout);
                     break;
                 }
             }
@@ -113,7 +142,7 @@ main(int argc, char **argv)
         success++;
     }
 
-    if (--i == success)
+    if ((i - first) == success)
         return 0;
     else if (success > 0)
         return 1;

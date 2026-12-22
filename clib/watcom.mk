@@ -40,7 +40,7 @@ CC		= wcc
 CP437_CONV	= y
 !else
 CC		= wcc386
-!if "$(SYSTEM)" == "PMODEW"
+!if "$(SYSTEM)" == "PMODEW" || "$(SYSTEM)" == "DOS4G"
 CP437_CONV	= y
 !else
 CP437_CONV	= n
@@ -61,7 +61,7 @@ CFLAGS		= -bt=$(SYSTEM) $(CFLAGS)
 # Compile source file into object file.
 .c.obj
 !if "$(CP437_CONV)" == "y"
-		..$(SLASH)cp437$(SLASH)$(CP437) $<
+		..$(SLASH)cp437$(SLASH)$(CP437) $(CP437_FLAGS) $<
 		$(CC) $(CFLAGS) $<_cp437 -fo=$*.obj
 		@$(DEL) $<_cp437
 !else
@@ -73,7 +73,7 @@ all:		..$(SLASH)cp437$(SLASH)$(CP437) $(DEST)
 
 # cp437 host tool compilation target.
 # Only valid if cp437 conversion is needed.
-..$(SLASH)cp437$(SLASH)$(CP437):
+..$(SLASH)cp437$(SLASH)$(CP437):	..$(SLASH)cp437$(SLASH)cp437.c
 !if "$(CP437_CONV)" == "y"
 		cd ..$(SLASH)cp437 & wmake $(CP437)
 !endif

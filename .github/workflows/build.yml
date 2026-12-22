@@ -53,7 +53,7 @@ jobs:
           make clean
           make all CROSS_COMPILE=x86_64-w64-mingw32- HOST=x86_64-windows ZLIB=no DNS=no SHARED=no IDSDIR=""
           sudo make install-lib PREFIX=/usr/x86_64-w64-mingw32
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build `cp437`
         run: |
           cd ${{ github.workspace }}/cp437
@@ -96,7 +96,7 @@ jobs:
         run: |
           cd ${{ github.workspace }}/usblgoff
           wmake
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: probing-tools-${{ github.sha }}-${{ github.job }}
           path: |
@@ -125,7 +125,7 @@ jobs:
           Invoke-WebRequest http://www.fysnet.net/zips/nbasm.zip -OutFile nbasm.zip
           Expand-Archive nbasm.zip -DestinationPath "$env:LOCALAPPDATA/Programs"
           echo "$env:LOCALAPPDATA/Programs" >> $env:GITHUB_PATH
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build `amikey`
         run: |
           cd ${{ github.workspace }}/amikey
@@ -139,7 +139,7 @@ jobs:
         run: |
           cd ${{ github.workspace }}/viakey
           ./build.bat VIAKEY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: probing-tools-${{ github.sha }}-${{ github.job }}
           path: |
@@ -156,7 +156,7 @@ jobs:
 
     steps:
       - name: Merge artifacts
-        uses: actions/upload-artifact/merge@v4
+        uses: actions/upload-artifact/merge@v7
         with:
           name: probing-tools-${{ github.sha }}
           pattern: probing-tools-${{ github.sha }}-*

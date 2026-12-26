@@ -93,13 +93,17 @@ outl(uint16_t port, uint32_t val)
 uint16_t
 io_find_range(uint16_t size)
 {
-    uint16_t base;
+    static uint16_t next = 0x1000;
+    uint16_t        base;
 
-    for (base = 0x1000; base >= 0x1000; base += size) {
+    /* Continue from the last range found, as a device which was just assigned there may not respond yet. */
+    for (base = (next + size - 1) & ~(size - 1); base >= 0x1000; base += size) {
         /* Test first and last words only, as poking through the entire space
            can lead to trouble (VIA ACPI has magic reads that hang the CPU). */
-        if ((inw(base) == 0xffff) && (inw(base + size - 2) == 0xffff))
+        if ((inw(base) == 0xffff) && (inw(base + size - 2) == 0xffff)) {
+            next = base + size;
             return base;
+        }
     }
 
     return 0;

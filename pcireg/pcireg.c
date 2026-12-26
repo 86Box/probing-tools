@@ -786,12 +786,14 @@ next_func:
                 j = pci_readb(bus, dev, func, 0x19);
 #endif
 
-                /* Scan the secondary bus with an added nesting layer. */
-                i = strlen(nesting_buf);
-                if (nesting > 0)
-                    sprintf(&nesting_buf[i], is_last ? "  " : "│ ");
-                scan_bus(j, nesting + 1, nesting_buf, dump, buf);
-                nesting_buf[i] = '\0';
+                /* Scan the secondary bus with an added nesting layer, unless the bridge is not configured. */
+                if (j && (j != bus)) {
+                    i = strlen(nesting_buf);
+                    if (nesting > 0)
+                        sprintf(&nesting_buf[i], is_last ? "  " : "│ ");
+                    scan_bus(j, nesting + 1, nesting_buf, dump, buf);
+                    nesting_buf[i] = '\0';
+                }
             }
 
             /* If we're at the first function, stop if this is not a multi-function device. */

@@ -21,11 +21,8 @@ override DEST		= PCIREG64.EXE
 else
 CROSS			= i686-w64-mingw32-
 override DEST		= pcireg32.exe
-# Leave space for the DOS extender before the first section.
-override LDFLAGS	+= -Wl,--section-alignment,0x4000
 endif
 override CC		= $(CROSS)gcc
-PYTHON			?= python3
 export CP437_CONV	?= y
 override LDFLAGS	+= -static
 override LDAPPEND	+= -lcfgmgr32
@@ -34,20 +31,7 @@ include Makefile.gcc
 
 ifneq "$(X64)" "y"
 # Combine the DOS (built separately with wmake) and 32-bit Windows executables.
-all: PCIREG.EXE
-
-PCIREG.EXE: pciregd.exe $(DEST) combine.S combine.py
-	$(CROSS)as combine.S -o combine.o
-	$(CROSS)objcopy -O binary -j .text combine.o combine.tmp
-	$(CROSS)strip $(DEST) -o pcireg32.tmp
-	$(PYTHON) combine.py pciregd.exe pcireg32.tmp combine.tmp $@
-	-rm -f combine.o combine.tmp pcireg32.tmp
-
-pciregd.exe:
-	$(error pciregd.exe not found, run wmake to build it first)
-
-clean: clean-combined
-
-clean-combined:
-	-rm -f PCIREG.EXE
+COMBINE_DOS	= pciregd.exe
+COMBINE_DEST	= PCIREG.EXE
+include ../clib/combine.mk
 endif

@@ -75,6 +75,12 @@ jobs:
         run: |
           cd ${{ github.workspace }}/ediddump
           wmake
+          make -f Makefile.win32 clean all
+          i686-w64-mingw32-objdump -d --no-show-raw-insn edid32.exe > edid32.lst
+          if grep -E '\s(f?cmov|fu?comip?|nop[wl]\s|sysenter|cmpxchg|xadd|bswap|cpuid|rdtsc)|%[xy]?mm[0-7]' edid32.lst; then
+            echo "::error::edid32.exe contains instructions not supported by a 386"
+            exit 1
+          fi
       - name: Build `isapnp`
         run: |
           cd ${{ github.workspace }}/isapnp

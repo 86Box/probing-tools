@@ -1,0 +1,30 @@
+#
+# 86Box		A hypervisor and IBM PC system emulator that specializes in
+#		running old operating systems and software designed for IBM
+#		PC systems and compatibles from 1981 through fairly recent
+#		system designs based on the PCI bus.
+#
+#		This file is part of the 86Box Probing Tools distribution.
+#
+#		Makefile for compiling C-based tools with MinGW gcc.
+#
+#
+#
+# Authors:	RichardG, <richardg867@gmail.com>
+#
+#		Copyright 2026 RichardG.
+#
+
+CROSS			= i686-w64-mingw32-
+override CC		= $(CROSS)gcc
+export CP437_CONV	?= y
+override LDFLAGS	+= -static
+export OBJS		= ediddump.o clib_term.o
+export DEST		= edid32.exe
+
+include ../clib/gcc.mk
+
+# Combine the DOS (built separately with wmake) and Windows executables.
+COMBINE_DOS		= edidd.exe
+COMBINE_DEST		= EDIDDUMP.EXE
+include ../clib/combine.mk

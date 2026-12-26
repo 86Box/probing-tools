@@ -19,72 +19,23 @@
  * │ garbage, please tell your editor to open this file as UTF-8. │
  * └──────────────────────────────────────────────────────────────┘
  */
-#include <i86.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
-#include "clib_pci.h"
-#include "clib_sys.h"
+#ifdef _WIN32
+#    include <windows.h>
+#else
+#    include <i86.h>
+#    include "clib_pci.h"
+#    include "clib_sys.h"
+#endif
 #include "clib_term.h"
 
 #define EDID_BLOCK_SIZE 128
 #define EDID_MAX_BLOCKS 256
 
-/* Register access methods for DDC buses. */
-enum {
-    ACCESS_CRTC = 0, /* VGA CRTC index/data */
-    ACCESS_SEQ,      /* VGA sequencer index/data */
-    ACCESS_GDC,      /* VGA graphics controller index/data, with IGS bank switching */
-    ACCESS_XR,       /* Chips & Technologies index/data, with separate direction and data registers */
-    ACCESS_DISPI,    /* Bochs VBE index/data */
-    ACCESS_IO8,      /* I/O BAR */
-    ACCESS_IO32,
-    ACCESS_MEM8, /* memory BAR */
-    ACCESS_MEM32,
-    ACCESS_MGA /* Matrox RAMDAC index/data on memory BAR */
-};
-
-typedef struct {
-    uint8_t  access;
-    uint32_t write_reg, read_reg; /* these can be overridden */
-    uint32_t scl_high, scl_low;   /* bits to set on write_reg if SCL is high or low respectively */
-    uint32_t sda_high, sda_low;   /* same for SDA */
-    uint32_t set, clear;          /* bits to always set or clear on write_reg */
-    uint32_t scl_in, sda_in;      /* SCL and SDA status bits on read_reg, SCL is optional */
-} ddc_bus_t;
-
-static const ddc_bus_t bus_s3_crtc       = { ACCESS_CRTC, 0xaa, 0xaa, 0x01, 0x00, 0x02, 0x00, 0x10, 0x00, 0x04, 0x08 };
-static const ddc_bus_t bus_s3_mmio       = { ACCESS_MEM8, 0xff20, 0xff20, 0x01, 0x00, 0x02, 0x00, 0x10, 0x00, 0x04, 0x08 };
-static const ddc_bus_t bus_savage2000    = { ACCESS_MEM32, 0xff20, 0xff20, 0x01, 0x00, 0x02, 0x00, 0x20, 0x00, 0x08, 0x10 };
-static const ddc_bus_t bus_banshee       = { ACCESS_IO32, 0x78, 0x78, 0x00080000, 0x00, 0x00100000, 0x00, 0x00040000, 0x00, 0x00200000, 0x00400000 };
-static const ddc_bus_t bus_mga           = { ACCESS_MGA, 0x2a, 0x2b, 0x00, 0x08, 0x00, 0x02, 0x00, 0x00, 0x08, 0x02 };
-static const ddc_bus_t bus_mga_millennium = { ACCESS_MGA, 0x2a, 0x2b, 0x00, 0x10, 0x00, 0x04, 0x00, 0x00, 0x10, 0x04 };
-static const ddc_bus_t bus_mga_secondary = { ACCESS_MGA, 0x2a, 0x2b, 0x00, 0x04, 0x00, 0x01, 0x00, 0x00, 0x04, 0x01 };
-static const ddc_bus_t bus_tgui          = { ACCESS_CRTC, 0x37, 0x37, 0x00, 0x04, 0x00, 0x08, 0x00, 0xf3, 0x02, 0x01 };
-static const ddc_bus_t bus_blade         = { ACCESS_CRTC, 0x37, 0x37, 0x02, 0x00, 0x00, 0x08, 0x00, 0xf5, 0x40, 0x01 };
-static const ddc_bus_t bus_sis           = { ACCESS_SEQ, 0x11, 0x11, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x02 };
-static const ddc_bus_t bus_cirrus        = { ACCESS_SEQ, 0x08, 0x08, 0x01, 0x00, 0x02, 0x00, 0x40, 0x00, 0x04, 0x80 };
-static const ddc_bus_t bus_chips         = { ACCESS_XR, 0x62, 0x63, 0x08, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x04 };
-static const ddc_bus_t bus_mach64_dac    = { ACCESS_IO32, 0xc4, 0xc4, 0x00, 0x20000000, 0x00, 0x10000000, 0x00, 0x06000000, 0x04000000, 0x02000000 };
-static const ddc_bus_t bus_mach64_gpio   = { ACCESS_IO32, 0x78, 0x78, 0x00, 0x20000000, 0x00, 0x10000000, 0x00, 0x00003000, 0x00002000, 0x00001000 };
-static const ddc_bus_t bus_mach64_xl     = { ACCESS_IO32, 0xa8, 0xa8, 0x00, 0x40000000, 0x00, 0x20000000, 0x00, 0x00006000, 0x00004000, 0x00002000 };
-static const ddc_bus_t bus_mach64_lt     = { ACCESS_IO32, 0xa8, 0xa8, 0x00, 0x20000000, 0x00, 0x40000000, 0x00, 0x00006000, 0x00002000, 0x00004000 };
-static const ddc_bus_t bus_rage128       = { ACCESS_MEM32, 0x68, 0x68, 0x00, 0x00040000, 0x00, 0x00020000, 0x06000000, 0x00000006, 0x00000400, 0x00000200 };
-static const ddc_bus_t bus_radeon        = { ACCESS_MEM32, 0x60, 0x60, 0x00, 0x00020000, 0x00, 0x00010000, 0x00, 0x00000003, 0x00000200, 0x00000100 };
-static const ddc_bus_t bus_nvidia        = { ACCESS_CRTC, 0x3f, 0x3e, 0x20, 0x00, 0x10, 0x00, 0x01, 0x0e, 0x04, 0x08 };
-static const ddc_bus_t bus_intel         = { ACCESS_MEM32, 0x5010, 0x5010, 0x00, 0x0002, 0x00, 0x0200, 0x0505, 0x1818, 0x0010, 0x1000 };
-static const ddc_bus_t bus_via           = { ACCESS_SEQ, 0x26, 0x26, 0x20, 0x00, 0x10, 0x00, 0x01, 0x0e, 0x08, 0x04 };
-static const ddc_bus_t bus_cyberpro      = { ACCESS_GDC, 0xb0, 0xb0, 0x00, 0x01, 0x00, 0x10, 0x00, 0x00, 0x04, 0x40 };
-static const ddc_bus_t bus_verite        = { ACCESS_IO8, 0x84, 0x84, 0x40, 0x00, 0x00, 0x20, 0x00, 0x80, 0x00, 0x80 };
-static const ddc_bus_t bus_bochs         = { ACCESS_DISPI, 0x0b, 0x0b, 0x01, 0x00, 0x02, 0x00, 0x80, 0x00, 0x04, 0x08 };
-
-static uint8_t           bus, dev, func;
-static uint8_t           edid[EDID_BLOCK_SIZE * EDID_MAX_BLOCKS];
-static int               found = 0, bus_index;
-static uint16_t          io_base, crtc_port;
-static volatile uint8_t *mmio;
-static ddc_bus_t         ddc;
-static uint32_t          ddc_saved, ddc_saved_data;
+static uint8_t edid[EDID_BLOCK_SIZE * EDID_MAX_BLOCKS];
+static int     found = 0;
 
 /* EDID output functions. */
 static int
@@ -220,6 +171,183 @@ edid_output(int blocks, const char *file_name)
         printf("File write failed\n");
     fclose(f);
 }
+
+#ifdef _WIN32
+/* Windows registry functions. */
+static DWORD (WINAPI *locate_devnode)(DWORD *devinst, const char *id, ULONG flags) = NULL;
+
+static int
+registry_read(HKEY root, const char *path, const char *id, const char *instance)
+{
+    /* The EDID is on the device's own key on 9x, or under Device Parameters on NT. */
+    static const char *subkeys[] = { "%s\\%s\\%s", "%s\\%s\\%s\\Device Parameters" };
+    char               buf[1024];
+    int                i;
+    HKEY               key;
+    DWORD              type, size;
+    LONG               ret;
+
+    for (i = 0; i < (sizeof(subkeys) / sizeof(subkeys[0])); i++) {
+        if ((strlen(path) + strlen(id) + strlen(instance) + 32) > sizeof(buf))
+            continue;
+        sprintf(buf, subkeys[i], path, id, instance);
+        if (RegOpenKeyExA(root, buf, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+            continue;
+
+        memset(edid, 0, sizeof(edid));
+        size = sizeof(edid);
+        ret  = RegQueryValueExA(key, "EDID", NULL, &type, edid, &size);
+        RegCloseKey(key);
+        if ((ret == ERROR_SUCCESS) && (type == REG_BINARY) && (size >= EDID_BLOCK_SIZE))
+            return size / EDID_BLOCK_SIZE;
+    }
+
+    return 0;
+}
+
+static int
+registry_probe(HKEY root, const char *path, int all)
+{
+    char     id[256], instance[512], buf[1024], file_name[13];
+    int      blocks, connected, count, suffix, i, disconnected = 0;
+    HKEY     root_key, id_key;
+    DWORD    id_index, instance_index, size, devinst;
+    FILETIME time;
+
+    if (RegOpenKeyExA(root, path, 0, KEY_ENUMERATE_SUB_KEYS, &root_key) != ERROR_SUCCESS)
+        return 0;
+
+    /* Go through all monitor IDs. */
+    for (id_index = 0;; id_index++) {
+        size = sizeof(id);
+        if (RegEnumKeyExA(root_key, id_index, id, &size, NULL, NULL, NULL, &time) != ERROR_SUCCESS)
+            break;
+        if (RegOpenKeyExA(root_key, id, 0, KEY_ENUMERATE_SUB_KEYS, &id_key) != ERROR_SUCCESS)
+            continue;
+
+        /* Go through all instances of this monitor ID. */
+        suffix = 0;
+        for (instance_index = 0;; instance_index++) {
+            size = sizeof(instance);
+            if (RegEnumKeyExA(id_key, instance_index, instance, &size, NULL, NULL, NULL, &time) != ERROR_SUCCESS)
+                break;
+
+            /* Read EDID, which some monitors don't have. */
+            blocks = registry_read(root, path, id, instance);
+            if (!blocks)
+                continue;
+
+            /* The registry also contains monitors which were connected before. */
+            connected = 1;
+            if (locate_devnode) {
+                sprintf(buf, "%s\\%s\\%s", strrchr(path, '\\') + 1, id, instance);
+                connected = !locate_devnode(&devinst, buf, 0);
+            }
+            if (!connected && !all) {
+                disconnected++;
+                continue;
+            }
+
+            /* Generate a file name from the monitor ID. */
+            for (count = i = 0; id[i] && (count < 7); i++) {
+                if (((id[i] >= '0') && (id[i] <= '9')) || ((id[i] >= 'A') && (id[i] <= 'Z')) || ((id[i] >= 'a') && (id[i] <= 'z')))
+                    file_name[count++] = id[i];
+            }
+            sprintf(&file_name[count], (suffix && (suffix < 10)) ? "%d.BIN" : ".BIN", suffix);
+            suffix++;
+
+            printf("%sFound monitor %s%s\n", found ? "\n" : "", id, connected ? "" : " (not connected)");
+            edid_output(blocks, file_name);
+        }
+        RegCloseKey(id_key);
+    }
+    RegCloseKey(root_key);
+
+    return disconnected;
+}
+
+static int
+run(int mode)
+{
+    int     disconnected;
+    HMODULE cfgmgr32;
+
+    if ((mode == 'v') || (mode == 'd')) {
+        printf("VBE and direct video card access are available only in DOS.\n");
+        return 1;
+    }
+
+    /* This function is used to tell which monitors are currently connected. */
+    cfgmgr32 = LoadLibraryA("cfgmgr32.dll");
+    if (cfgmgr32)
+        locate_devnode = (void *) GetProcAddress(cfgmgr32, "CM_Locate_DevNodeA");
+
+    /* Only one of these exists depending on the Windows version. */
+    disconnected = registry_probe(HKEY_LOCAL_MACHINE, "Enum\\MONITOR", mode == 'a'); /* 9x */
+    disconnected += registry_probe(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Enum\\DISPLAY", mode == 'a'); /* NT */
+
+    if (!found)
+        printf("No EDID data was found for any connected monitor.\n");
+    if (disconnected)
+        printf("%s%d monitor%s not currently connected. Specify -a to dump all monitors.\n", found ? "\n" : "", disconnected, (disconnected == 1) ? " is" : "s are");
+
+    return !found;
+}
+#else
+/* Register access methods for DDC buses. */
+enum {
+    ACCESS_CRTC = 0, /* VGA CRTC index/data */
+    ACCESS_SEQ,      /* VGA sequencer index/data */
+    ACCESS_GDC,      /* VGA graphics controller index/data, with IGS bank switching */
+    ACCESS_XR,       /* Chips & Technologies index/data, with separate direction and data registers */
+    ACCESS_DISPI,    /* Bochs VBE index/data */
+    ACCESS_IO8,      /* I/O BAR */
+    ACCESS_IO32,
+    ACCESS_MEM8, /* memory BAR */
+    ACCESS_MEM32,
+    ACCESS_MGA /* Matrox RAMDAC index/data on memory BAR */
+};
+
+typedef struct {
+    uint8_t  access;
+    uint32_t write_reg, read_reg; /* these can be overridden */
+    uint32_t scl_high, scl_low;   /* bits to set on write_reg if SCL is high or low respectively */
+    uint32_t sda_high, sda_low;   /* same for SDA */
+    uint32_t set, clear;          /* bits to always set or clear on write_reg */
+    uint32_t scl_in, sda_in;      /* SCL and SDA status bits on read_reg, SCL is optional */
+} ddc_bus_t;
+
+static const ddc_bus_t bus_s3_crtc       = { ACCESS_CRTC, 0xaa, 0xaa, 0x01, 0x00, 0x02, 0x00, 0x10, 0x00, 0x04, 0x08 };
+static const ddc_bus_t bus_s3_mmio       = { ACCESS_MEM8, 0xff20, 0xff20, 0x01, 0x00, 0x02, 0x00, 0x10, 0x00, 0x04, 0x08 };
+static const ddc_bus_t bus_savage2000    = { ACCESS_MEM32, 0xff20, 0xff20, 0x01, 0x00, 0x02, 0x00, 0x20, 0x00, 0x08, 0x10 };
+static const ddc_bus_t bus_banshee       = { ACCESS_IO32, 0x78, 0x78, 0x00080000, 0x00, 0x00100000, 0x00, 0x00040000, 0x00, 0x00200000, 0x00400000 };
+static const ddc_bus_t bus_mga           = { ACCESS_MGA, 0x2a, 0x2b, 0x00, 0x08, 0x00, 0x02, 0x00, 0x00, 0x08, 0x02 };
+static const ddc_bus_t bus_mga_millennium = { ACCESS_MGA, 0x2a, 0x2b, 0x00, 0x10, 0x00, 0x04, 0x00, 0x00, 0x10, 0x04 };
+static const ddc_bus_t bus_mga_secondary = { ACCESS_MGA, 0x2a, 0x2b, 0x00, 0x04, 0x00, 0x01, 0x00, 0x00, 0x04, 0x01 };
+static const ddc_bus_t bus_tgui          = { ACCESS_CRTC, 0x37, 0x37, 0x00, 0x04, 0x00, 0x08, 0x00, 0xf3, 0x02, 0x01 };
+static const ddc_bus_t bus_blade         = { ACCESS_CRTC, 0x37, 0x37, 0x02, 0x00, 0x00, 0x08, 0x00, 0xf5, 0x40, 0x01 };
+static const ddc_bus_t bus_sis           = { ACCESS_SEQ, 0x11, 0x11, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x02 };
+static const ddc_bus_t bus_cirrus        = { ACCESS_SEQ, 0x08, 0x08, 0x01, 0x00, 0x02, 0x00, 0x40, 0x00, 0x04, 0x80 };
+static const ddc_bus_t bus_chips         = { ACCESS_XR, 0x62, 0x63, 0x08, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x04 };
+static const ddc_bus_t bus_mach64_dac    = { ACCESS_IO32, 0xc4, 0xc4, 0x00, 0x20000000, 0x00, 0x10000000, 0x00, 0x06000000, 0x04000000, 0x02000000 };
+static const ddc_bus_t bus_mach64_gpio   = { ACCESS_IO32, 0x78, 0x78, 0x00, 0x20000000, 0x00, 0x10000000, 0x00, 0x00003000, 0x00002000, 0x00001000 };
+static const ddc_bus_t bus_mach64_xl     = { ACCESS_IO32, 0xa8, 0xa8, 0x00, 0x40000000, 0x00, 0x20000000, 0x00, 0x00006000, 0x00004000, 0x00002000 };
+static const ddc_bus_t bus_mach64_lt     = { ACCESS_IO32, 0xa8, 0xa8, 0x00, 0x20000000, 0x00, 0x40000000, 0x00, 0x00006000, 0x00002000, 0x00004000 };
+static const ddc_bus_t bus_rage128       = { ACCESS_MEM32, 0x68, 0x68, 0x00, 0x00040000, 0x00, 0x00020000, 0x06000000, 0x00000006, 0x00000400, 0x00000200 };
+static const ddc_bus_t bus_radeon        = { ACCESS_MEM32, 0x60, 0x60, 0x00, 0x00020000, 0x00, 0x00010000, 0x00, 0x00000003, 0x00000200, 0x00000100 };
+static const ddc_bus_t bus_nvidia        = { ACCESS_CRTC, 0x3f, 0x3e, 0x20, 0x00, 0x10, 0x00, 0x01, 0x0e, 0x04, 0x08 };
+static const ddc_bus_t bus_intel         = { ACCESS_MEM32, 0x5010, 0x5010, 0x00, 0x0002, 0x00, 0x0200, 0x0505, 0x1818, 0x0010, 0x1000 };
+static const ddc_bus_t bus_via           = { ACCESS_SEQ, 0x26, 0x26, 0x20, 0x00, 0x10, 0x00, 0x01, 0x0e, 0x08, 0x04 };
+static const ddc_bus_t bus_cyberpro      = { ACCESS_GDC, 0xb0, 0xb0, 0x00, 0x01, 0x00, 0x10, 0x00, 0x00, 0x04, 0x40 };
+static const ddc_bus_t bus_verite        = { ACCESS_IO8, 0x84, 0x84, 0x40, 0x00, 0x00, 0x20, 0x00, 0x80, 0x00, 0x80 };
+static const ddc_bus_t bus_bochs         = { ACCESS_DISPI, 0x0b, 0x0b, 0x01, 0x00, 0x02, 0x00, 0x80, 0x00, 0x04, 0x08 };
+
+static uint8_t           bus, dev, func;
+static int               bus_index;
+static uint16_t          io_base, crtc_port;
+static volatile uint8_t *mmio;
+static ddc_bus_t         ddc;
+static uint32_t          ddc_saved, ddc_saved_data;
 
 /* Read an entire EDID through the specified block reading function. */
 static int
@@ -1312,24 +1440,12 @@ pci_scan_callback(uint8_t this_bus, uint8_t this_dev, uint8_t this_func,
     }
 }
 
-int
-main(int argc, char **argv)
+static int
+run(int mode)
 {
-    int mode = 0;
-
-    /* Disable stdout buffering. */
-    term_unbuffer_stdout();
-
-    /* Parse parameters. */
-    if (argc > 1) {
-        if ((argv[1][0] == '-') || (argv[1][0] == '/'))
-            mode = argv[1][1] | 0x20;
-        if ((argc > 2) || ((mode != 'v') && (mode != 'd')) || argv[1][2]) {
-            printf("EDIDDUMP [-v|-d]\n");
-            printf("∟ Dump monitor EDID data. Specify -v to only try VBE, or -d to only try direct\n");
-            printf("  video card access. By default, direct access is only tried if VBE fails.\n");
-            return 1;
-        }
+    if (mode == 'a') {
+        printf("Listing monitors which are not connected is available only in Windows.\n");
+        return 1;
     }
 
     /* Try VBE. */
@@ -1344,4 +1460,34 @@ main(int argc, char **argv)
     }
 
     return !found;
+}
+#endif
+
+int
+main(int argc, char **argv)
+{
+    int mode = 0;
+
+    /* Disable stdout buffering. */
+    term_unbuffer_stdout();
+
+    /* Parse parameters. */
+    if (argc > 1) {
+        if ((argv[1][0] == '-') || (argv[1][0] == '/'))
+            mode = argv[1][1] | 0x20;
+        if ((argc > 2) || ((mode != 'v') && (mode != 'd') && (mode != 'a')) || argv[1][2]) {
+#ifdef _WIN32
+            printf("EDIDDUMP [-a]\n");
+            printf("∟ Dump EDID data obtained by Windows from connected monitors. Specify -a to\n");
+            printf("  include monitors which are not currently connected.\n");
+#else
+            printf("EDIDDUMP [-v|-d]\n");
+            printf("∟ Dump monitor EDID data. Specify -v to only try VBE, or -d to only try direct\n");
+            printf("  video card access. By default, direct access is only tried if VBE fails.\n");
+#endif
+            return 1;
+        }
+    }
+
+    return run(mode);
 }

@@ -17,6 +17,9 @@
 
 SYSTEM	= PMODEW
 OBJS	= ediddump.obj clib_pci.obj clib_sys.obj clib_term.obj
-DEST	= EDIDDUMP.EXE
+
+# This is the DOS half of EDIDDUMP.EXE, which also works on its own.
+# See Makefile.win32 for how the final executable is produced.
+DEST	= edidd.exe
 
 !include ../clib/watcom.mk

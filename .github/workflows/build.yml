@@ -71,6 +71,10 @@ jobs:
         run: |
           cd ${{ github.workspace }}/biosdump
           wmake
+      - name: Build `ediddump`
+        run: |
+          cd ${{ github.workspace }}/ediddump
+          wmake
       - name: Build `isapnp`
         run: |
           cd ${{ github.workspace }}/isapnp
@@ -114,6 +118,7 @@ jobs:
             ac97/*.md
             acpi/*.md
             biosdump/*.md
+            ediddump/*.md
             isapnp/*.md
             isatime/*.md
             isatime/*.BAT

@@ -18,6 +18,14 @@ Run `ac97` on a system with one or more of the following audio controllers. **On
 * Sound Blaster Live! or Audigy
 * Trident 4DWave-DX or 4DWave-NX
 
+The following memory mapped audio controllers are supported by the DOS version only:
+
+* ATI IXP
+* Aureal Vortex, Vortex 2 or Vortex Advantage
+* Crystal CS4280, CS4281, CS4612, CS4615 or similar
+* NeoMagic MagicMedia 256 (reading the codec is known to be problematic on some of these)
+* Yamaha DS-1 family (YMF724/740/744/754)
+
 On the first stage, audio controller information will be displayed on screen. On the second stage, AC'97 codec registers corresponding to optional features will be probed, and a register dump will be displayed and saved to `CODbbddf.BIN` where `bb`=bus, `dd`=device, `f`=function where the controller is located.
 
 The optional `-s` parameter makes the second stage silent, only saving the codec register dump to file, which is useful if multiple audio controllers are being probed at once.

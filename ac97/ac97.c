@@ -22,6 +22,9 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef __PMODEW__
+#    include <i86.h>
+#endif
 #include "clib_sys.h"
 #include "clib_pci.h"
 #include "clib_term.h"
@@ -32,6 +35,18 @@ uint32_t io_status;
 
 static uint8_t  trident_read_reg, trident_write_reg, trident_ali;
 static uint16_t trident_read_busy, trident_write_flags, trident_flags;
+
+#ifdef __PMODEW__
+static volatile uint8_t *mmio;
+static uint8_t           ymf_slow, crystal_rstn;
+static uint32_t          nm256_status_reg, aureal_codec_base;
+
+#    define mmio_readw(reg)       (*((volatile uint16_t *) &mmio[reg]))
+#    define mmio_readl(reg)       (*((volatile uint32_t *) &mmio[reg]))
+#    define mmio_writeb(reg, val) (mmio[reg] = (val))
+#    define mmio_writew(reg, val) (*((volatile uint16_t *) &mmio[reg]) = (val))
+#    define mmio_writel(reg, val) (*((volatile uint32_t *) &mmio[reg]) = (val))
+#endif
 
 static void
 codec_probe(uint16_t (*codec_read)(uint8_t reg),
@@ -1162,6 +1177,479 @@ probe:
     codec_probe(envy24_codec_read, envy24_codec_write);
 }
 
+#ifdef __PMODEW__ /* memory mapped controllers are only supported on DOS */
+static int
+get_mem_bar(uint8_t reg, uint32_t size, const char *name)
+{
+    union REGS regs;
+    uint16_t   cmd;
+    uint32_t   base;
+
+    /* Get BAR. */
+    base = pci_get_mem_bar(bus, dev, func, reg, size, name);
+    if (!base)
+        return 0;
+
+    /* Enable memory decoding if that wasn't already done. */
+    cmd = pci_readw(bus, dev, func, 0x04);
+    if (!(cmd & 0x0002))
+        pci_writew(bus, dev, func, 0x04, cmd | 0x0002);
+
+    /* Map physical memory through DPMI, as paging is enabled if a memory manager is present. */
+    memset(&regs, 0, sizeof(regs));
+    regs.w.ax = 0x0800;
+    regs.w.bx = base >> 16;
+    regs.w.cx = base;
+    regs.w.si = size >> 16;
+    regs.w.di = size;
+    int386(0x31, &regs, &regs);
+    if (regs.w.cflag) {
+        printf("Failed to map %s memory BAR.\n", name);
+        return 0;
+    }
+    mmio = (volatile uint8_t *) (((uint32_t) regs.w.bx << 16) | regs.w.cx);
+
+    return 1;
+}
+
+static int
+mmio_wait(uint8_t width, uint32_t reg, uint32_t mask, uint32_t val)
+{
+    /* Same as io_wait, but for memory mapped registers. */
+    for (i = 1; i; i++) {
+        io_status = (width == 2) ? mmio_readw(reg) : mmio_readl(reg);
+        if ((io_status & mask) == val)
+            return 1;
+    }
+    if (!waking)
+        printf("[!]");
+    return 0;
+}
+
+static void
+mmio_wait_long(uint32_t reg, uint32_t mask, uint16_t ms)
+{
+    /* Wait for any of the masked bits to be set. Timeouts are left for codec_wake to deal with. */
+    for (; ms; ms--) {
+        if (mmio_readl(reg) & mask)
+            break;
+        delay(1);
+    }
+}
+
+static uint16_t
+atiixp_codec_read(uint8_t reg)
+{
+    /* Wait for any previous access to finish. */
+    if (!mmio_wait(4, 0x0c, 0x00000100, 0))
+        return 0xffff;
+
+    /* Set address and read flag. */
+    mmio_writel(0x0c, ((uint32_t) reg << 9) | 0x00000104);
+
+    /* Wait for the command to be sent, then for data to be received. */
+    if (!mmio_wait(4, 0x0c, 0x00000100, 0) || !mmio_wait(4, 0x10, 0x00000100, 0x00000100))
+        return 0xffff;
+
+    /* Return value read by mmio_wait. */
+    return io_status >> 16;
+}
+
+static void
+atiixp_codec_write(uint8_t reg, uint16_t val)
+{
+    /* Wait for any previous access to finish. */
+    if (!mmio_wait(4, 0x0c, 0x00000100, 0))
+        return;
+
+    /* Set address and data. */
+    mmio_writel(0x0c, ((uint32_t) val << 16) | ((uint32_t) reg << 9) | 0x00000100);
+}
+
+static void
+atiixp_probe(uint16_t dev_id)
+{
+    int tries;
+
+    /* Print controller information. */
+    print_controller("ATI IXP", dev_id);
+
+    /* Get memory BAR. */
+    if (!get_mem_bar(0x10, 256, "Main"))
+        return;
+
+    /* Power up and reset controller. */
+    mmio_writel(0x08, mmio_readl(0x08) & ~0x00000001);
+    delay(1);
+    mmio_writel(0x08, mmio_readl(0x08) | 0x20000000);
+    mmio_readl(0x08);
+    delay(1);
+    mmio_writel(0x08, mmio_readl(0x08) & ~0x20000000);
+
+    /* Reset codec until AC-Link becomes active. */
+    for (tries = 0; tries < 10; tries++) {
+        if (mmio_readl(0x08) & 0x10000000)
+            break;
+        mmio_writel(0x08, (mmio_readl(0x08) & ~0x80000000) | 0x40000000);
+        mmio_readl(0x08);
+        delay(1);
+        mmio_writel(0x08, mmio_readl(0x08) | 0x80000000);
+        delay(1);
+    }
+    mmio_writel(0x08, mmio_readl(0x08) | 0xc0000000);
+    if (!codec_wake(atiixp_codec_read))
+        return;
+
+    /* Perform codec probe. */
+    codec_probe(atiixp_codec_read, atiixp_codec_write);
+}
+
+static uint16_t
+ymf_codec_read(uint8_t reg)
+{
+    /* Wait for Busy to be cleared. */
+    if (!mmio_wait(2, 0x66, 0x8000, 0))
+        return 0xffff;
+
+    /* Set address and read flag. */
+    mmio_writew(0x62, reg | 0x8000);
+
+    /* Wait for Busy to be cleared. */
+    if (!mmio_wait(2, 0x66, 0x8000, 0))
+        return 0xffff;
+
+    /* Early YMF744 revisions need some extra time. */
+    if (ymf_slow) {
+        for (i = 0; i < 600; i++)
+            mmio_readw(0x64);
+    }
+
+    return mmio_readw(0x64);
+}
+
+static void
+ymf_codec_write(uint8_t reg, uint16_t val)
+{
+    /* Wait for Busy to be cleared. */
+    if (!mmio_wait(2, 0x66, 0x8000, 0))
+        return;
+
+    /* Set address and data. */
+    mmio_writel(0x60, ((uint32_t) reg << 16) | val);
+}
+
+static void
+ymf_probe(uint16_t dev_id)
+{
+    uint8_t ctrl;
+
+    /* Print controller information. */
+    print_controller("Yamaha DS-1", dev_id);
+
+    /* Get memory BAR. */
+    if (!get_mem_bar(0x10, 32768, "Main"))
+        return;
+    ymf_slow = (dev_id == 0x0010) && (pci_readb(bus, dev, func, 0x08) < 0x02);
+
+    /* Reset codec, then power everything up. */
+    ctrl = pci_readb(bus, dev, func, 0x48) & ~0x03;
+    pci_writeb(bus, dev, func, 0x48, ctrl);
+    pci_writeb(bus, dev, func, 0x48, ctrl | 0x03);
+    delay(1);
+    pci_writeb(bus, dev, func, 0x48, ctrl);
+    pci_writew(bus, dev, func, 0x4a, 0x0000);
+    pci_writew(bus, dev, func, 0x4e, 0x0000);
+    if (!codec_wake(ymf_codec_read))
+        return;
+
+    /* Perform codec probe. */
+    codec_probe(ymf_codec_read, ymf_codec_write);
+}
+
+static uint16_t
+crystal_codec_read(uint8_t reg)
+{
+    /* Clear any previous status. */
+    mmio_readl(0x47c);
+
+    /* Set address. */
+    mmio_writel(0x46c, reg);
+    mmio_writel(0x470, 0);
+
+    /* Send read command, making sure Dynamic Command Valid is toggled on CS46xx. */
+    if (crystal_rstn)
+        mmio_writel(0x460, 0x00000017);
+    mmio_writel(0x460, 0x0000001e | crystal_rstn);
+
+    /* Wait for Dynamic Command Valid to be cleared and Valid Status to be set. */
+    if (!mmio_wait(4, 0x460, 0x00000008, 0) || !mmio_wait(4, 0x464, 0x00000002, 0x00000002))
+        return 0xffff;
+
+    return mmio_readl(0x47c);
+}
+
+static void
+crystal_codec_write(uint8_t reg, uint16_t val)
+{
+    /* Set address and data. */
+    mmio_writel(0x46c, reg);
+    mmio_writel(0x470, val);
+
+    /* Send write command, making sure Dynamic Command Valid is toggled on CS46xx. */
+    if (crystal_rstn)
+        mmio_writel(0x460, 0x00000007);
+    mmio_writel(0x460, 0x0000000e | crystal_rstn);
+
+    /* Wait for Dynamic Command Valid to be cleared. */
+    mmio_wait(4, 0x460, 0x00000008, 0);
+}
+
+static void
+cs4281_probe(uint16_t dev_id)
+{
+    /* Print controller information. */
+    print_controller("Crystal CS4281", dev_id);
+
+    /* Get memory BAR. */
+    if (!get_mem_bar(0x10, 4096, "Main"))
+        return;
+    crystal_rstn = 0; /* codec reset is on another register */
+
+    /* Exit full power down, select AC'97 mode and power up the sound system. */
+    mmio_writel(0x3e4, mmio_readl(0x3e4) & ~0x00004000);
+    mmio_writel(0x3f0, 0x00000001);
+    mmio_writel(0x3e0, 0x00004281);
+    mmio_writel(0x740, 0x0000007e);
+
+    /* Stop clocks and serial port, then reset codec. */
+    mmio_writel(0x400, 0x00000000);
+    mmio_writel(0x420, 0x00000000);
+    mmio_writel(0x460, 0x00000000);
+    delay(1);
+    mmio_writel(0x3ec, 0x00000000);
+    delay(1);
+    mmio_writel(0x3ec, 0x00000001);
+    delay(50);
+
+    /* Start serial port and clocks. */
+    mmio_writel(0x420, 0x00010003);
+    mmio_writel(0x400, 0x00000010);
+    delay(50);
+    mmio_writel(0x400, 0x00000030);
+    mmio_wait_long(0x400, 0x01000000, 1000);
+
+    /* Enable sync, wait for Codec Ready to be set, then start sending frames. */
+    mmio_writel(0x460, 0x00000002);
+    mmio_wait_long(0x464, 0x00000001, 1000);
+    mmio_writel(0x460, 0x00000006);
+    if (!codec_wake(crystal_codec_read))
+        return;
+
+    /* Perform codec probe. */
+    codec_probe(crystal_codec_read, crystal_codec_write);
+}
+
+static void
+cs46xx_probe(uint16_t dev_id)
+{
+    /* Print controller information. */
+    print_controller("Crystal CS46xx", dev_id);
+
+    /* Get memory BAR. */
+    if (!get_mem_bar(0x10, 4096, "Main"))
+        return;
+    crystal_rstn = 1;
+
+    /* Stop clocks and serial port, then set up a host controlled AC-Link. */
+    mmio_writel(0x400, 0x00000000);
+    mmio_writel(0x420, 0x00000000);
+    mmio_writel(0x4d8, 0x0000000b);
+
+    /* Reset primary and secondary codecs, then enable sync. */
+    mmio_writel(0x460, 0x00000000);
+    mmio_writel(0x4e0, 0x00000000);
+    delay(1);
+    mmio_writel(0x460, 0x00000001);
+    mmio_writel(0x4e0, 0x00000001);
+    mmio_writel(0x460, 0x00000003);
+    mmio_writel(0x4e0, 0x00000003);
+    delay(10);
+
+    /* Configure and start PLL from the codec's clock. */
+    mmio_writel(0x420, 0x00000002);
+    mmio_writel(0x40c, 0x0000007e);
+    mmio_writel(0x408, 0x0000003a);
+    mmio_writel(0x404, 0x00000008);
+    mmio_writel(0x400, 0x00000010);
+    delay(100);
+    mmio_writel(0x400, 0x00000030);
+
+    /* Start serial port. */
+    mmio_writel(0x44c, 0x00000001);
+    mmio_writel(0x428, 0x00000003);
+    mmio_writel(0x42c, 0x00000003);
+    mmio_writel(0x420, 0x00000003);
+    delay(5);
+
+    /* Wait for Codec Ready to be set, then start sending frames. */
+    mmio_wait_long(0x464, 0x00000001, 1500);
+    mmio_writel(0x460, 0x00000007);
+    mmio_writel(0x4e0, 0x00000007);
+    if (!codec_wake(crystal_codec_read))
+        return;
+
+    /* Perform codec probe. */
+    codec_probe(crystal_codec_read, crystal_codec_write);
+}
+
+static uint16_t
+nm256_codec_read(uint8_t reg)
+{
+    /* Wait for Busy to be cleared. */
+    if (!mmio_wait(2, nm256_status_reg, 0x0800, 0))
+        return 0xffff;
+
+    /* Perform read. */
+    return mmio_readw(0x600 + reg);
+}
+
+static void
+nm256_codec_write(uint8_t reg, uint16_t val)
+{
+    /* Wait for Busy to be cleared. */
+    if (!mmio_wait(2, nm256_status_reg, 0x0800, 0))
+        return;
+
+    /* Perform write. */
+    mmio_writew(0x600 + reg, val);
+    delay(1);
+}
+
+static void
+nm256_probe(uint16_t dev_id)
+{
+    multi_t subsys;
+
+    /* Print controller information. */
+    print_controller("NeoMagic MagicMedia 256", dev_id);
+
+    /* Get memory BAR. */
+    if (!get_mem_bar(0x14, 4096, "Control"))
+        return;
+
+    /* The 256AV can have an ISA codec instead of AC'97, and has its status flags on a different register. */
+    if (dev_id == 0x8005) {
+        if ((mmio_readw(0xa06) & 0x0050) != 0x0040) {
+            printf("No AC'97 codec present.\n");
+            return;
+        }
+        nm256_status_reg = 0xa04;
+    } else {
+        nm256_status_reg = 0xa06;
+    }
+
+    /* Reset codec, while skipping steps which are known to lock up some laptops. */
+    subsys.u32 = pci_readl(bus, dev, func, 0x2c);
+    mmio_writeb(0x6c0, 0x01);
+    if ((subsys.u32 != 0x8041104d) && (subsys.u32 != 0x00801028) && (subsys.u32 != 0x00911028)) /* Sony PCG-F305, Dell Latitude LS and CSx */
+        mmio_writeb(0x6cc, 0x87);
+    if (subsys.u32 != 0x00911028) { /* Dell Latitude CSx */
+        mmio_writeb(0x6cc, 0x80);
+        mmio_writeb(0x6cc, 0x00);
+    }
+    if (!codec_wake(nm256_codec_read))
+        return;
+
+    /* Perform codec probe. */
+    codec_probe(nm256_codec_read, nm256_codec_write);
+}
+
+static uint16_t
+aureal_codec_read(uint8_t reg)
+{
+    /* Wait for Ready to be set. */
+    if (!mmio_wait(4, aureal_codec_base + 0x104, 0x00000100, 0x00000100))
+        return 0xffff;
+
+    /* Set address. */
+    mmio_writel(aureal_codec_base + 0x108, (uint32_t) reg << 16);
+    for (i = 0; i < 100; i++) /* address takes some time to be cleared */
+        inb(0xeb);
+
+    /* Wait for data from this address to be received. */
+    if (!mmio_wait(4, aureal_codec_base + 0x108, 0x007f0000, (uint32_t) reg << 16))
+        return 0xffff;
+
+    /* Return value read by mmio_wait. */
+    return io_status;
+}
+
+static void
+aureal_codec_write(uint8_t reg, uint16_t val)
+{
+    /* Wait for Ready to be set. */
+    if (!mmio_wait(4, aureal_codec_base + 0x104, 0x00000100, 0x00000100))
+        return;
+
+    /* Set address, data and write flag. */
+    mmio_writel(aureal_codec_base + 0x108, ((uint32_t) reg << 16) | 0x00800000 | val);
+    mmio_readl(aureal_codec_base + 0x108);
+}
+
+static void
+aureal_probe(uint16_t dev_id)
+{
+    static const uint16_t reset_seq[] = { 0x00a8, 0x80a8, 0x80e8, 0x80a8, 0x00a8, 0x00e8 };
+    uint32_t              ctrl_reg, j;
+
+    /* Print controller information. */
+    print_controller((dev_id == 0x0001) ? "Aureal Vortex" : ((dev_id == 0x0002) ? "Aureal Vortex 2" : "Aureal Vortex Advantage"), dev_id);
+
+    /* Get memory BAR. The original Vortex has a different register layout. */
+    if (!get_mem_bar(0x10, (dev_id == 0x0001) ? 131072 : 262144, "Main"))
+        return;
+    if (dev_id == 0x0001) {
+        aureal_codec_base = 0x11880;
+        ctrl_reg          = 0x1280c;
+    } else {
+        aureal_codec_base = 0x29080;
+        ctrl_reg          = 0x2a00c;
+    }
+
+    /* Reset controller. */
+    mmio_writel(ctrl_reg, 0xffffffff);
+    delay(5);
+    mmio_writel(ctrl_reg, mmio_readl(ctrl_reg) & ~0x00200000);
+    delay(5);
+
+    /* Reset codec. */
+    for (j = 0; j < 32; j++) {
+        mmio_writel(aureal_codec_base + (j << 2), 0 - j);
+        delay(2);
+    }
+    for (j = 0; j < (sizeof(reset_seq) / sizeof(reset_seq[0])); j++) {
+        mmio_writel(aureal_codec_base + 0x104, reset_seq[j]);
+        delay(2);
+    }
+    for (j = 0; j < 32; j++) {
+        mmio_writel(aureal_codec_base + (j << 2), 0 - j);
+        delay(5);
+    }
+    mmio_writel(aureal_codec_base + 0x104, 0x000000e8);
+    delay(1);
+
+    /* Enable codec channels. */
+    mmio_writel(aureal_codec_base + 0x110, mmio_readl(aureal_codec_base + 0x110) | ((dev_id == 0x0001) ? 0x00000300 : 0x00003300));
+    if (dev_id == 0x0002)
+        mmio_writel(ctrl_reg, mmio_readl(ctrl_reg) | 0x01000000);
+    if (!codec_wake(aureal_codec_read))
+        return;
+
+    /* Perform codec probe. */
+    codec_probe(aureal_codec_read, aureal_codec_write);
+}
+#endif
+
 static void
 print_spacer()
 {
@@ -1239,6 +1727,27 @@ pci_scan_callback(uint8_t this_bus, uint8_t this_dev, uint8_t this_func,
         print_spacer();
         envy24_probe(dev_id);
     }
+#ifdef __PMODEW__
+    else if ((ven_id == 0x1002) && ((dev_id == 0x4341) || (dev_id == 0x4361) || (dev_id == 0x4370) || (dev_id == 0x4382))) {
+        print_spacer();
+        atiixp_probe(dev_id);
+    } else if ((ven_id == 0x1073) && ((dev_id == 0x0004) || (dev_id == 0x000a) || (dev_id == 0x000c) || (dev_id == 0x000d) || (dev_id == 0x0010) || (dev_id == 0x0012))) {
+        print_spacer();
+        ymf_probe(dev_id);
+    } else if ((ven_id == 0x1013) && (dev_id == 0x6005)) {
+        print_spacer();
+        cs4281_probe(dev_id);
+    } else if ((ven_id == 0x1013) && ((dev_id == 0x6001) || (dev_id == 0x6003) || (dev_id == 0x6004))) {
+        print_spacer();
+        cs46xx_probe(dev_id);
+    } else if ((ven_id == 0x10c8) && ((dev_id == 0x8005) || (dev_id == 0x8006) || (dev_id == 0x8016))) {
+        print_spacer();
+        nm256_probe(dev_id);
+    } else if ((ven_id == 0x12eb) && ((dev_id == 0x0001) || (dev_id == 0x0002) || (dev_id == 0x0003))) {
+        print_spacer();
+        aureal_probe(dev_id);
+    }
+#endif
 }
 
 int

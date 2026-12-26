@@ -15,7 +15,7 @@ Run `ac97` on a system with one or more of the following audio controllers. **On
 * ICEnsemble/VIA Envy24 or Envy24HT (only cards with an AC'97 codec)
 * Intel, Nvidia or VIA AC'97
 * SiS 7012, 7018 or 7019
-* Sound Blaster Live! or Audigy (only cards with an AC'97 codec)
+* Sound Blaster Live! or Audigy
 * Trident 4DWave-DX or 4DWave-NX
 
 On the first stage, audio controller information will be displayed on screen. On the second stage, AC'97 codec registers corresponding to optional features will be probed, and a register dump will be displayed and saved to `CODbbddf.BIN` where `bb`=bus, `dd`=device, `f`=function where the controller is located.

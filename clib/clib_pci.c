@@ -514,17 +514,7 @@ pci_scan_bus(uint8_t bus,
              void (*callback)(uint8_t bus, uint8_t dev, uint8_t func,
                               uint16_t ven_id, uint16_t dev_id))
 {
-#ifdef PCI_LIB_VERSION
-    if (!pacc->devices)
-        pci_init_dev(0, 0, 0); /* initiate scan */
-    for (pdev = pacc->devices; pdev; pdev = pdev->next) {
-        if (pdev->domain || (pdev->bus != bus))
-            continue;
-        pci_fill_info(pdev, PCI_FILL_IDENT);
-        callback(pdev->bus, pdev->dev, pdev->func, pdev->vendor_id, pdev->device_id);
-    }
-#else
-    uint8_t dev, func, header_type;
+    uint8_t dev, func, header_type, sec_bus;
     multi_t dev_id;
 
     /* Iterate through devices. */
@@ -532,16 +522,16 @@ pci_scan_bus(uint8_t bus,
         /* Iterate through functions. */
         for (func = 0; func < 8; func++) {
             /* Read vendor/device ID. */
-#    ifdef DEBUG
+#ifdef DEBUG
             if ((bus < DEBUG) && (dev <= bus) && (func == 0)) {
                 dev_id.u16[0] = rand();
                 dev_id.u16[1] = rand();
             } else {
                 dev_id.u32 = 0xffffffff;
             }
-#    else
-            dev_id.u32  = pci_readl(bus, dev, func, 0x00);
-#    endif
+#else
+            dev_id.u32 = pci_readl(bus, dev, func, 0x00);
+#endif
 
             /* Callback if this is a valid ID. */
             if (dev_id.u32 && (dev_id.u32 != 0xffffffff)) {
@@ -555,20 +545,24 @@ pci_scan_bus(uint8_t bus,
             }
 
             /* Read header type. */
-#    ifdef DEBUG
+#ifdef DEBUG
             header_type = (bus < (DEBUG - 1)) ? 0x01 : 0x00;
-#    else
+#else
             header_type = pci_readb(bus, dev, func, 0x0e);
-#    endif
+#endif
 
             /* If this is a bridge, mark that we should probe its bus. */
             if (header_type & 0x7f) {
-                /* Scan the secondary bus. */
-#    ifdef DEBUG
-                pci_scan_bus(bus + 1, callback);
-#    else
-                pci_scan_bus(pci_readb(bus, dev, func, 0x19), callback);
-#    endif
+                /* Read bus number. */
+#ifdef DEBUG
+                sec_bus = bus + 1;
+#else
+                sec_bus = pci_readb(bus, dev, func, 0x19);
+#endif
+
+                /* Scan the secondary bus, unless the bridge is not configured. */
+                if (sec_bus && (sec_bus != bus))
+                    pci_scan_bus(sec_bus, callback);
             }
 
             /* If we're at the first function, stop if this is not a multi-function device. */
@@ -576,5 +570,4 @@ pci_scan_bus(uint8_t bus,
                 break;
         }
     }
-#endif
 }

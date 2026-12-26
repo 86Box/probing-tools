@@ -79,7 +79,8 @@ int
 term_get_size_x()
 {
     struct winsize ws;
-    ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws);
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) || !ws.ws_col) /* fails if output is redirected */
+        return 80;
     return ws.ws_col;
 }
 
@@ -87,7 +88,8 @@ int
 term_get_size_y()
 {
     struct winsize ws;
-    ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws);
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) || !ws.ws_row) /* fails if output is redirected */
+        return 25;
     return ws.ws_row;
 }
 

@@ -49,12 +49,12 @@ parse_hex_u32(char *val, uint32_t *dest)
 
     *dest = 0;
     for (i = 0; i < len; i++) {
-        if ((val[i] >= 0x30) && (val[i] <= 0x39))
-            digit = val[i] - 0x30;
-        else if ((val[i] >= 0x41) && (val[i] <= 0x46))
-            digit = val[i] - 0x37;
-        else if ((val[i] >= 0x61) && (val[i] <= 0x66))
-            digit = val[i] - 0x57;
+        if ((val[i] >= '0') && (val[i] <= '9'))
+            digit = val[i] - '0';
+        else if ((val[i] >= 'A') && (val[i] <= 'F'))
+            digit = val[i] - 'A' + 10;
+        else if ((val[i] >= 'a') && (val[i] <= 'f'))
+            digit = val[i] - 'a' + 10;
         else
             return 0;
         *dest = (*dest << 4) | digit;

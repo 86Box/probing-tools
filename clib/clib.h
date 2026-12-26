@@ -30,7 +30,8 @@
 
 /* Compiler compatibility macros. */
 #ifdef __GNUC__
-#    define PACKED __attribute__((packed))
+#    define PACKED        __attribute__((packed))
+#    define ALWAYS_INLINE static inline __attribute__((always_inline)) /* even if optimizations are disabled */
 #else
 #    define PACKED
 #endif

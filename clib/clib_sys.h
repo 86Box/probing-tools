@@ -25,6 +25,24 @@ void cli();
 #    pragma aux cli = "cli";
 void sti();
 #    pragma aux sti = "sti";
+#elif defined(__GNUC__)
+ALWAYS_INLINE void
+cli()
+{
+    __asm__ __volatile__("cli"
+                         :
+                         :
+                         : "memory");
+}
+
+ALWAYS_INLINE void
+sti()
+{
+    __asm__ __volatile__("sti"
+                         :
+                         :
+                         : "memory");
+}
 #else
 extern void     cli();
 extern void     sti();
@@ -69,8 +87,8 @@ void     outl(uint16_t port, uint32_t data);
                            "out dx, ax" /* out dx, eax */                \
                            parm[dx][ax cx] modify[ax cx];
 #    endif
-#else
-#    if defined(__GNUC__) && !defined(__POSIX_UEFI__) && !defined(_WIN32)
+#elif defined(__GNUC__)
+#    if !defined(__POSIX_UEFI__) && !defined(_WIN32)
 #        define inb  sys_inb
 #        define outb sys_outb
 #        define inw  sys_inw
@@ -85,6 +103,60 @@ void     outl(uint16_t port, uint32_t data);
 #        undef inl
 #        undef outl
 #    endif
+ALWAYS_INLINE uint8_t
+inb(uint16_t port)
+{
+    uint8_t ret;
+    __asm__ __volatile__("inb %1, %0"
+                         : "=a"(ret)
+                         : "Nd"(port));
+    return ret;
+}
+
+ALWAYS_INLINE void
+outb(uint16_t port, uint8_t val)
+{
+    __asm__ __volatile__("outb %0, %1"
+                         :
+                         : "a"(val), "Nd"(port));
+}
+
+ALWAYS_INLINE uint16_t
+inw(uint16_t port)
+{
+    uint16_t ret;
+    __asm__ __volatile__("inw %1, %0"
+                         : "=a"(ret)
+                         : "Nd"(port));
+    return ret;
+}
+
+ALWAYS_INLINE void
+outw(uint16_t port, uint16_t val)
+{
+    __asm__ __volatile__("outw %0, %1"
+                         :
+                         : "a"(val), "Nd"(port));
+}
+
+ALWAYS_INLINE uint32_t
+inl(uint16_t port)
+{
+    uint32_t ret;
+    __asm__ __volatile__("inl %1, %0"
+                         : "=a"(ret)
+                         : "Nd"(port));
+    return ret;
+}
+
+ALWAYS_INLINE void
+outl(uint16_t port, uint32_t val)
+{
+    __asm__ __volatile__("outl %0, %1"
+                         :
+                         : "a"(val), "Nd"(port));
+}
+#else
 extern uint8_t  inb(uint16_t port);
 extern void     outb(uint16_t port, uint8_t data);
 extern uint16_t inw(uint16_t port);

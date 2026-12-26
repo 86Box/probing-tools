@@ -166,4 +166,9 @@ extern void     outl(uint16_t port, uint32_t data);
 #endif
 extern uint16_t io_find_range(uint16_t size);
 
+/* Memory functions. */
+#ifdef __PMODEW__
+extern volatile uint8_t *mem_map(uint32_t base, uint32_t size);
+#endif
+
 #endif

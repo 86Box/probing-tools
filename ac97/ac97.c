@@ -1181,9 +1181,8 @@ probe:
 static int
 get_mem_bar(uint8_t reg, uint32_t size, const char *name)
 {
-    union REGS regs;
-    uint16_t   cmd;
-    uint32_t   base;
+    uint16_t cmd;
+    uint32_t base;
 
     /* Get BAR. */
     base = pci_get_mem_bar(bus, dev, func, reg, size, name);
@@ -1195,19 +1194,12 @@ get_mem_bar(uint8_t reg, uint32_t size, const char *name)
     if (!(cmd & 0x0002))
         pci_writew(bus, dev, func, 0x04, cmd | 0x0002);
 
-    /* Map physical memory through DPMI, as paging is enabled if a memory manager is present. */
-    memset(&regs, 0, sizeof(regs));
-    regs.w.ax = 0x0800;
-    regs.w.bx = base >> 16;
-    regs.w.cx = base;
-    regs.w.si = size >> 16;
-    regs.w.di = size;
-    int386(0x31, &regs, &regs);
-    if (regs.w.cflag) {
+    /* Map registers. */
+    mmio = mem_map(base, size);
+    if (!mmio) {
         printf("Failed to map %s memory BAR.\n", name);
         return 0;
     }
-    mmio = (volatile uint8_t *) (((uint32_t) regs.w.bx << 16) | regs.w.cx);
 
     return 1;
 }

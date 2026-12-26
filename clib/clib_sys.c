@@ -22,6 +22,9 @@
 #    include <windows.h>
 #elif defined(__GNUC__) && !defined(__POSIX_UEFI__)
 #    include <unistd.h>
+#elif defined(__PMODEW__)
+#    include <i86.h>
+#    include <string.h>
 #endif
 
 /* Interrupt functions. */
@@ -108,3 +111,25 @@ io_find_range(uint16_t size)
 
     return 0;
 }
+
+/* Memory functions. */
+#ifdef __PMODEW__
+volatile uint8_t *
+mem_map(uint32_t base, uint32_t size)
+{
+    union REGS regs;
+
+    /* Map physical memory through DPMI, as paging is enabled if a memory manager is present. */
+    memset(&regs, 0, sizeof(regs));
+    regs.w.ax = 0x0800;
+    regs.w.bx = base >> 16;
+    regs.w.cx = base;
+    regs.w.si = size >> 16;
+    regs.w.di = size;
+    int386(0x31, &regs, &regs);
+    if (regs.w.cflag)
+        return NULL;
+
+    return (volatile uint8_t *) (((uint32_t) regs.w.bx << 16) | regs.w.cx);
+}
+#endif
